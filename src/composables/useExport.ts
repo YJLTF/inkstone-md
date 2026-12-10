@@ -7,7 +7,7 @@ import mermaidJs from "mermaid/dist/mermaid.min.js?raw";
 import mdBodyCss from "../assets/markdown-body.css?raw";
 import { EXPORT_SHELL_CSS, PRINT_CSS } from '../constants/exportCss';
 import { FONT_STACKS, getHljsThemeCss } from '../constants/options';
-import { isAbsolutePath, escapeHtml, getMimeFromExt, bytesToBase64, fetchAsDataUri } from '../utils';
+import { isAbsolutePath, escapeHtml, getMimeFromExt, bytesToBase64, fetchAsDataUri, buildMermaidThemeVariables, roundPolylineCorners } from '../utils';
 import {
   extractFrontMatter,
   preprocessToc,
@@ -126,18 +126,30 @@ export function useExport(deps: ExportDeps) {
     return renderMarkdownHTML(source, headings.value, { mermaidFallback: true });
   }
 
-  /** 导出物内嵌的 mermaid 初始化脚本:渲染所有占位图,完成后派发 mermaid-ready(打印等待用) */
+  /** 导出物内嵌的 mermaid 初始化脚本:渲染所有占位图,完成后派发 mermaid-ready(打印等待用)。
+   *  色板与拐角圆化逻辑与预览共用同一函数(toString 内嵌,保持单源) */
   function mermaidInitScript(dark: boolean): string {
+    const themeVars = JSON.stringify(buildMermaidThemeVariables(dark));
+    const roundFn = roundPolylineCorners.toString();
     return `
 (function() {
   if (typeof mermaid === 'undefined') return;
   try {
     mermaid.initialize({
       startOnLoad: false,
-      theme: ${dark ? "'dark'" : "'default'"},
+      theme: 'base',
+      themeVariables: ${themeVars},
       securityLevel: 'loose',
-      fontFamily: 'inherit'
+      fontFamily: 'inherit',
+      flowchart: { defaultRenderer: 'elk', nodeSpacing: 46, rankSpacing: 64 }
     });
+    var roundPolylineCorners = ${roundFn};
+    function roundEdges(el) {
+      el.querySelectorAll('path').forEach(function(p) {
+        var d = p.getAttribute('d');
+        if (d) p.setAttribute('d', roundPolylineCorners(d, 10));
+      });
+    }
     var diagrams = document.querySelectorAll('.mermaid-diagram[data-code]');
     var pending = diagrams.length;
     if (pending === 0) { window.dispatchEvent(new Event('mermaid-ready')); return; }
@@ -147,6 +159,7 @@ export function useExport(deps: ExportDeps) {
       var id = 'm-' + Date.now() + '-' + i;
       mermaid.render(id, code).then(function(r) {
         el.innerHTML = r.svg;
+        roundEdges(el);
         if (--pending === 0) window.dispatchEvent(new Event('mermaid-ready'));
       }).catch(function(e) {
         el.innerHTML = '<pre class="mermaid-error">Mermaid 渲染失败: ' + (e.message || e) + '</pre>';

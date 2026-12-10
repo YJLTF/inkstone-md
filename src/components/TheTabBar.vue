@@ -110,7 +110,7 @@ defineEmits<{
   background: #ffffff;
   color: #111827;
   border-bottom-color: #2563eb;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  box-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 .tab-item:hover .tab-close {
   opacity: 1;

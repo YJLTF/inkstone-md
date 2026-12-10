@@ -4,7 +4,7 @@
 
 ## 1. 项目概览
 
-- **技术栈**:Vue 3 + TypeScript + Vite + TailwindCSS(前端)/ Tauri 2.x + Rust(后端)
+- **技术栈**:Vue 3 + TypeScript + Vite 8(rolldown)+ TailwindCSS 4(`@tailwindcss/vite`,无 PostCSS 链)(前端)/ Tauri 2.x + Rust(后端)
 - **代码结构**:
   - `src/App.vue`(~2150 行):tab 管理、快捷键、事件编排、预览交互绑定(bindXxx)
   - `src/components/`:SFC 组件(工具栏/Tab/编辑器/文件树/设置面板/灯箱/对话框)
@@ -61,6 +61,7 @@ cargo check              # 在 src-tauri/ 目录,验证 Rust 端
 - **代码高亮**:hljs 走 `highlight.js/lib/common`(类型垫片 `types/hljs-common.d.ts`);预览配色由 `<style id="ink-hljs-theme">` 动态注入,选项与 CSS 映射在 `constants/options.ts`。不要恢复静态 `import "highlight.js/styles/xxx.css"`
 - **滚动同步**:分栏双向比例同步,程序化滚动靠 `holdSyncLock` 互斥(单定时器可重置,100ms);开关持久化 `scrollSync`,`F7` 切换
 - **输入防抖**:`renderedHTML` / `headings` / `wordCount` 读 250ms 防抖的 `renderContent`(切换 tab 立即同步);搜索 200ms 防抖;mermaid 按「主题+源码」增量渲染
+- **mermaid 渲染(App.vue `renderMermaidDiagrams`)**:mermaid 12(`theme: 'base'` + 静态淡紫色板 `buildMermaidThemeVariables`,不随应用主题变化),`flowchart.curve: 'stepAfter'` 正交折线 + `roundPolylineCorners` 后处理圆化拐角;亮暗切换走 `reinitMermaid` 重渲染并 `setTheme` 同步窗口原生主题
 
 ### 4.2 Rust 端(`src-tauri/src/lib.rs`)
 
@@ -113,6 +114,10 @@ cargo check              # 在 src-tauri/ 目录,验证 Rust 端
 - **资源面板扫描**先 `stripCodeSegments` 跳过 fenced/行内代码,反引号里的 `![](demo.mp4)` 语法示例不是真实引用
 - **同步锁定时器必须单实例可取消**:否则连续滚动时旧定时器提前解锁,双向回写抖动
 - **mermaid** 已渲染图按 `data-rendered="主题|源码"` 跳过;主题切换要换 key 重渲染,否则不换肤
+- **mermaid 源码从渲染后的 HTML 里捞取**(`replaceMermaidBlocks`),`highlight` 的行号包装(`<div class="line">`)必须对 `mermaid` 语言跳过,否则包装标签混入源码导致 `UnknownDiagramError`;还原转义链需完整覆盖 escapeHtml 的四个实体(含 `&quot;`)
+- **同一 renderedHTML 渲染进纯预览/分栏两份 `v-show` 预览**,mermaid 容器 `data-id` 相同——`mermaid.render` 用重复 id 会先移除 DOM 中同名 SVG,互删对方已渲染的图;render id 必须加容器索引后缀
+- **Tailwind 4 cascade layers**:所有 utility 在 `@layer utilities`,自定义 CSS 不归层(`style.css` 的 `* { padding:0 }` 之类)会无视优先级压过全部 utility——自定义样式必须写进 `@layer base/components`;`flex-shrink-0` 等 v4 移除的类名用 `shrink-0`
+- **原生控件配色由 `color-scheme` 决定**(`style.css` base 层已按 `.dark` 声明):主题下拉弹层等原生元素跟随亮暗;窗口标题栏/原生菜单栏由 `setTheme` 同步(`syncWindowTheme`,浏览器 dev 环境静默跳过)
 - **front-matter 元信息卡内部禁用 h1-h6**(会破坏 `addHeadingIds` 的顺序对齐)
 
 ### Windows 专项

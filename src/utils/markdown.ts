@@ -26,6 +26,9 @@ export const md = new MarkdownIt({
   linkify: true,
   typographer: true,
   highlight: (str, lang) => {
+    // mermaid 源码由 replaceMermaidBlocks 从 <pre><code> 内部捞取,行包装 <div class="line"> 会混入源码
+    // 导致 mermaid detectType 失败(UnknownDiagramError);预览中 mermaid 块会被替换成图,行号包装无意义。
+    if (lang === "mermaid") return escapeHtml(str);
     // 用 <div class="line"> 把每行包起来,这样 CSS 能让行号与代码行一一对齐。
     const wrap = (s: string) =>
       s
@@ -57,7 +60,7 @@ md.renderer.rules.image = (tokens, idx, options, env, self) => {
   const inner = defaultImageRenderer(tokens, idx, options, env, self);
   const title = tokens[idx].attrGet("title");
   if (!title) return inner;
-  return `<span class="ink-figure">${inner}<span class="ink-figure-caption">${escapeHtml(title)}</span></span>`;
+  return `<span class="ink-figure">${inner}<span class="ink-figure-caption">${escapeHtml(String(title))}</span></span>`;
 };
 
 function toTauriAssetUrl(src: string, currentFilePath: string | null): string {
@@ -399,7 +402,7 @@ function wrapTablesForEdit(
 function replaceMermaidBlocks(html: string, includeFallbackText: boolean): string {
   return html.replace(/<pre><code class="language-mermaid">([\s\S]*?)<\/code><\/pre>/g, (_, code) => {
     const id = "mermaid-" + Math.random().toString(36).slice(2, 11);
-    const decoded = code.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").trim();
+    const decoded = code.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&").trim();
     const fallback = includeFallbackText ? escapeHtml(decoded) : "";
     return `<div class="mermaid-diagram" data-id="${id}" data-code="${encodeURIComponent(decoded)}">${fallback}</div>`;
   });
