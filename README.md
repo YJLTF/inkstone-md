@@ -93,7 +93,7 @@ inkstone-md/
 ├── src-tauri/                 # Tauri 后端（lib.rs 命令与单实例，详见 AGENTS.md）
 ├── docs/
 │   ├── preview.png            # 预览图
-│   └── roadmaps/              # 各版本发布规划与验收清单（V1.0.0 → V1.6.0）
+│   └── roadmaps/              # 各版本发布规划与验收清单（V1.0.0 → V1.7.0）
 ├── CHANGELOG.md               # 版本更新日志
 └── AGENTS.md                  # 开发指南（架构 / 关键链路 / 发布流程）
 ```

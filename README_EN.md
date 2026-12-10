@@ -188,7 +188,7 @@ inkstone-md/
 │   ├── icons/                 # App icons
 │   ├── Cargo.toml             # Rust dependencies
 │   └── tauri.conf.json        # Tauri config (window, bundle, file association)
-├── docs/roadmaps/             # per-version release plans (V1.0.0 → V1.6.0)
+├── docs/roadmaps/             # per-version release plans (V1.0.0 → V1.7.0)
 ├── CHANGELOG.md               # version changelog
 ├── AGENTS.md                  # development guide
 ├── package.json               # Node dependencies and scripts

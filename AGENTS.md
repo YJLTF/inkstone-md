@@ -1,6 +1,6 @@
 # AGENTS.md — InkStone MD 开发指南
 
-> 面向 AI 代理与新协作者的开发指南。InkStone MD 是 Tauri 2.x + Vue 3 桌面 Markdown 编辑器,当前主版本 1.6.0。
+> 面向 AI 代理与新协作者的开发指南。InkStone MD 是 Tauri 2.x + Vue 3 桌面 Markdown 编辑。
 
 ## 1. 项目概览
 
@@ -39,7 +39,7 @@ cargo check              # 在 src-tauri/ 目录,验证 Rust 端
    - `src-tauri/Cargo.toml` → `[package] version`
    - `src-tauri/tauri.conf.json` → `version`
 2. **分支**:从 main 建 `release/vX.Y.Z`,开发与自测在该分支进行
-3. **提交信息**:约定式前缀 + 中文摘要,如 `feat: 预览全面增强美化 (v1.6.0)`、`fix: 资源面板误识别代码示例`
+3. **提交信息**:约定式前缀 + 中文摘要,如 `feat: mermaid 修复/美化与依赖现代化 (v1.7.0)`、`fix: 资源面板误识别代码示例`
 4. **验证**:`npm run build` + `cargo check` + `npm run tauri dev` 实跑回归(清单见对应 ROADMAP)
 5. **合并**:推送分支 → 建 PR 到 main → merge(merge commit 风格)
 6. **发布**:GitHub Releases 建 tag `vX.Y.Z`(指向 main 合并提交),附更新说明;NSIS 安装包需管理员权限本地构建后上传 Assets
