@@ -118,27 +118,27 @@ onUnmounted(() => {
 .editor-area {
   background: #fff;
   border: 1px solid #e5e5e5;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-  transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+  box-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.05);
+  transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease, box-shadow-sm 200ms ease;
 }
 .dark .editor-area {
   background: #1f2937;
   border-color: #374151;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  box-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
 }
 .editor-input {
-  transition: box-shadow 0.2s ease;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.05);
+  transition: box-shadow-sm 0.2s ease;
+  box-shadow-sm: inset 0 1px 2px rgba(0, 0, 0, 0.05);
 }
 .editor-input:focus {
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.5);
+  box-shadow-sm: 0 0 0 2px rgba(59, 130, 246, 0.5);
 }
 .dark .editor-input {
   background: #1f2937;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2);
+  box-shadow-sm: inset 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 .dark .editor-input:focus {
-  box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.5);
+  box-shadow-sm: 0 0 0 2px rgba(96, 165, 250, 0.5);
 }
 .preview-area {
   border-left: 1px solid transparent;

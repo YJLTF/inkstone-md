@@ -2,6 +2,26 @@
 
 记录 InkStone MD 每个版本的用户可感知变更。各版本的规划、验收清单与遗留工作项见 [docs/roadmaps/](./docs/roadmaps/)。
 
+## [1.7.0] - 2026-12-10
+
+mermaid 渲染全面修复与图表美化,以及全链路依赖现代化。详见 [ROADMAP_V1.7.0.md](./docs/roadmaps/ROADMAP_V1.7.0.md)。
+
+### ✨ 新增
+- **mermaid 图表美化**:复刻 mermaid 经典淡紫风格——淡紫节点(#ECECFF)+ 紫色细描边(#9370DB)+ 深灰连线/实心箭头 + 节点柔和投影(卡片立体感);连线改 `stepAfter` 正交折线并圆化拐角,呈「直线段 + 圆角弯」风格,节点顺序与源码一致;暗色为主题紫色系适配版(深紫节点 + 淡紫文字)。图表配色独立于应用主题(与代码高亮主题同理),预览与导出 HTML/PDF 共用同一色板与圆角化逻辑,导出瞬间静态内嵌
+
+### 🏗️ 重构
+- **mermaid 引擎升级 10.9.0 → 12.4.1**:渲染引擎现代化并恢复上游维护;实测渲染管线全链路兼容(类型检测、主题色板、正交折线 + 拐角圆化、节点投影、亮暗切换、导出物内嵌 UMD)
+- **TailwindCSS 3.4 → 4.3**:Oxide 引擎 + `@tailwindcss/vite` 插件替代 PostCSS 链(移除 postcss/autoprefixer 依赖),`darkMode: 'class'` 迁移为 `@custom-variant dark`,裸 `rounded`/`shadow` 类按 v4 规范改名 `rounded-sm`/`shadow-sm`;亮暗两版 UI 回归无差异
+- **依赖批量升级**:KaTeX 0.16 → 0.19(公式命令支持扩充)、markdown-it 14 → 15、highlight.js 11.12、@lucide/vue 1.89、Vue 3.5.47、Vite 8.4、vue-tsc 2.2 → 3.4(诊断提速;TypeScript 保持 5.9,TS 7 原生版尚无 vue-tsc 适配)、Tauri JS/Rust 双侧同步 2.13;修复新版类型下图注 `attrGet` 返回类型的编译错误
+
+### 🐛 修复
+- **mermaid 图全部渲染失败报 `UnknownDiagramError`**:代码高亮的行号包装(`<div class="line">`)误套用到 mermaid 代码块,占位容器捞到的"源码"混入包装标签,mermaid 类型检测认不出 `graph`/`flowchart`;mermaid 块不再做行号包装,预览与导出同时恢复
+- **mermaid 图渲染成功但预览显示空白**:同一份渲染结果会挂进纯预览/分栏两个 `v-show` 预览,两份 mermaid 容器的 `data-id` 相同,串行 `mermaid.render` 用重复 id 时 mermaid 会先移除 DOM 中同名 SVG,先渲染的那个预览被清空且已标记"渲染过"不再恢复;渲染 id 加容器索引后缀保证唯一
+- **侧边栏(文件树/大纲面板)样式塌陷**:Tailwind 4 引入真 CSS cascade layers 后,`style.css` 中未分层的基础 reset(`* { padding: 0 }` 等)无视优先级压过全部 utility;自定义样式按语义归入 `@layer base/components`,另修正 `TreeNode` 中 v4 已移除的 `flex-shrink-0` 类名
+- **深色模式下主题下拉列表保持白底**:原生 `<select>` 弹层配色由 `color-scheme` 决定,项目此前从未声明;现按 `.dark` 双轴声明 `color-scheme: light/dark`,深色模式下所有原生控件(下拉列表等)同步跟随主题
+- **窗口标题栏与原生菜单栏跟随亮暗模式**:切换亮暗与启动恢复时调用 Tauri `setTheme` 同步原生窗口主题(新增 `core:window:allow-set-theme` 权限),Windows 上标题栏与原生菜单栏(文件/编辑/视图/帮助)一并切到深色
+- mermaid 节点标签含双引号(如 `A["文本"]`)时同样渲染失败:占位容器还原 HTML 转义时漏还原 `&quot;`
+
 ## [1.6.0] - 预览全面增强美化
 
 对预览页做一次全面增强:样式基建(CSS 变量化 + 预览/导出单源化)、四项语法扩展、全元素视觉精修、阅读偏好设置面板、图片灯箱与阅读进度条。详见 [ROADMAP_V1.6.0.md](./docs/roadmaps/ROADMAP_V1.6.0.md)。

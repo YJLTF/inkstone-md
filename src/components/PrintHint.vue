@@ -38,7 +38,7 @@ const emit = defineEmits<{
   background: #ffffff;
   border: 1px solid #d1d5db;
   border-radius: 8px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+  box-shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.1);
   color: #374151;
   font-size: 13px;
   line-height: 1.5;

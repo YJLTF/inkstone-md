@@ -77,7 +77,7 @@ function onKey(e: KeyboardEvent) {
   max-height: 92vh;
   transition: transform 0.12s ease-out;
   border-radius: 4px;
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
+  box-shadow-sm: 0 8px 40px rgba(0, 0, 0, 0.5);
   user-select: none;
   -webkit-user-drag: none;
 }
@@ -93,7 +93,7 @@ function onKey(e: KeyboardEvent) {
   background: rgba(31, 41, 55, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 10px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+  box-shadow-sm: 0 4px 20px rgba(0, 0, 0, 0.4);
   color: #e5e7eb;
   font-size: 13px;
   user-select: none;

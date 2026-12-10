@@ -83,13 +83,13 @@ function onDrop(e: DragEvent) {
       <!-- 展开/收起箭头(目录),文件留空占位以对齐 -->
       <div class="flex items-center gap-1 flex-1 px-1 py-1 min-w-0">
         <span
-          class="w-4 text-center text-gray-400 select-none flex-shrink-0"
+          class="w-4 text-center text-gray-400 select-none shrink-0"
           @click.stop="toggle"
         >{{ arrow }}</span>
-        <span class="flex-shrink-0">{{ entry.is_dir ? (entry.is_open ? '📂' : '📁') : '📄' }}</span>
+        <span class="shrink-0">{{ entry.is_dir ? (entry.is_open ? '📂' : '📁') : '📄' }}</span>
         <input
           v-if="isRenaming"
-          class="rename-input px-1 text-sm border rounded dark:bg-gray-700 dark:border-gray-600 dark:text-gray-200 min-w-0 flex-1"
+          class="rename-input px-1 text-sm border rounded-sm dark:bg-gray-700 dark:border-gray-600 dark:text-gray-200 min-w-0 flex-1"
           style="width: auto;"
           :value="ws.renaming.value.input"
           @input="ws.renaming.value.input = ($event.target as HTMLInputElement).value"

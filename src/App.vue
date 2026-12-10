@@ -3,11 +3,12 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick, provide } from 
 import mermaid from "mermaid";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, emit } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { FolderTree, ListTree, Clock, Image as ImageIcon } from '@lucide/vue';
 
 import type { Tab, Heading, ThemeName, ViewMode, DocumentAsset, ImageAlign, SidebarMode } from './types';
-import { isAbsolutePath, posixNormalize, slugify, formatBytes, getFileName } from './utils';
+import { isAbsolutePath, posixNormalize, slugify, formatBytes, getFileName, buildMermaidThemeVariables, roundPolylineCorners } from './utils';
 import { extractFrontMatter, renderFrontMatterCard, preprocessImageSrcs, preprocessToc, renderMarkdownHTML, findTableRanges, stripCodeSegments } from './utils/markdown';
 import ShortcutsModal from './components/ShortcutsModal.vue';
 import AboutModal from './components/AboutModal.vue';
@@ -770,14 +771,23 @@ async function renderMermaidDiagrams() {
   try {
     const themeKey = isDark.value ? "dark" : "default";
     const containers = document.querySelectorAll('.mermaid-diagram');
-    for (const container of containers) {
+    for (let i = 0; i < containers.length; i++) {
+      const container = containers[i];
       const code = decodeURIComponent(container.getAttribute('data-code') || '');
       const id = container.getAttribute('data-id') || '';
       if (!code || !id) continue;
       if (container.getAttribute('data-rendered') === `${themeKey}|${code}`) continue;
       try {
-        const { svg } = await mermaid.render(`svg-${id}`, code);
+        // 同一 renderedHTML 会渲染进多个 v-show 预览(纯预览/分栏),两份容器的 data-id 相同;
+        // mermaid.render 遇 DOM 中同名 svg 会先移除再渲染,重复 id 会互删对方已渲染的图,
+        // 先渲染的那个预览被清空且 data-rendered 已标记、不再恢复 —— 索引后缀保证全局唯一。
+        const { svg } = await mermaid.render(`svg-${id}-${i}`, code);
         container.innerHTML = svg;
+        // elk 正交折线的直角拐点圆化,呈"直线段 + 圆角弯"风格(纯曲线 path 自动跳过)
+        container.querySelectorAll("path").forEach((p) => {
+          const d = p.getAttribute("d");
+          if (d) p.setAttribute("d", roundPolylineCorners(d, 10));
+        });
       } catch (e) {
         container.innerHTML = `<pre class="mermaid-error">${code}</pre><p class="text-red-500 text-sm">渲染错误: ${e}</p>`;
       }
@@ -790,9 +800,17 @@ async function renderMermaidDiagrams() {
 function reinitMermaid(dark: boolean) {
   mermaid.initialize({
     startOnLoad: false,
-    theme: dark ? 'dark' : 'default',
+    // base 主题 + 静态紫色系色板(经典 mermaid 风格,不随应用主题变化)
+    theme: 'base',
+    themeVariables: buildMermaidThemeVariables(dark),
     securityLevel: 'loose',
     fontFamily: 'ui-sans-serif, system-ui, sans-serif',
+    flowchart: {
+      // stepAfter 生成正交折线(配合渲染后 roundPolylineCorners 圆化拐角),顺序与源码一致
+      curve: 'stepAfter',
+      nodeSpacing: 46,
+      rankSpacing: 64,
+    },
   });
   nextTick(() => renderMermaidDiagrams());
 }
@@ -1372,10 +1390,18 @@ function toggleSidebar() {
   showSidebar.value = !showSidebar.value;
 }
 
+/** 同步窗口原生主题(标题栏深浅);非 Tauri 环境(浏览器 dev)静默跳过 */
+async function syncWindowTheme(dark: boolean) {
+  try {
+    await getCurrentWindow().setTheme(dark ? "dark" : "light");
+  } catch { /* 非 Tauri 环境 / 无权限 */ }
+}
+
 function toggleDark() {
   isDark.value = !isDark.value;
   document.documentElement.classList.toggle("dark", isDark.value);
   localStorage.setItem('isDark', String(isDark.value));
+  syncWindowTheme(isDark.value);
   // Update mermaid theme and re-render diagrams
   reinitMermaid(isDark.value);
 }
@@ -1677,6 +1703,8 @@ onMounted(async () => {
 
   // Initialize mermaid with theme
   reinitMermaid(isDark.value);
+  // 窗口原生主题(标题栏)与启动时的亮暗保持一致
+  syncWindowTheme(isDark.value);
 
   // 加载最近文件
   loadRecentFiles();
@@ -1940,7 +1968,7 @@ onUnmounted(() => {
           <div class="text-xs text-gray-500 dark:text-gray-400 mb-2 px-2 flex items-center justify-between gap-1">
             <button
               @click="sidebarMode = 'tree'"
-              class="px-2 py-1 rounded text-xs flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+              class="px-2 py-1 rounded-sm text-xs flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
               :class="sidebarMode === 'tree' ? 'bg-blue-500 text-white dark:bg-blue-600' : 'hover:bg-gray-200 dark:hover:bg-gray-700'"
               title="文件树"
             >
@@ -1948,7 +1976,7 @@ onUnmounted(() => {
             </button>
             <button
               @click="sidebarMode = 'outline'"
-              class="px-2 py-1 rounded text-xs flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+              class="px-2 py-1 rounded-sm text-xs flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
               :class="sidebarMode === 'outline' ? 'bg-blue-500 text-white dark:bg-blue-600' : 'hover:bg-gray-200 dark:hover:bg-gray-700'"
               title="大纲"
             >
@@ -1956,7 +1984,7 @@ onUnmounted(() => {
             </button>
             <button
               @click="sidebarMode = 'recent'"
-              class="px-2 py-1 rounded text-xs flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+              class="px-2 py-1 rounded-sm text-xs flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
               :class="sidebarMode === 'recent' ? 'bg-blue-500 text-white dark:bg-blue-600' : 'hover:bg-gray-200 dark:hover:bg-gray-700'"
               title="最近文件"
             >
@@ -1964,7 +1992,7 @@ onUnmounted(() => {
             </button>
             <button
               @click="sidebarMode = 'assets'"
-              class="px-2 py-1 rounded text-xs flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+              class="px-2 py-1 rounded-sm text-xs flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
               :class="sidebarMode === 'assets' ? 'bg-blue-500 text-white dark:bg-blue-600' : 'hover:bg-gray-200 dark:hover:bg-gray-700'"
               title="当前文档引用到的图片/资源"
             >
@@ -1982,7 +2010,7 @@ onUnmounted(() => {
               v-for="(heading, idx) in headings"
               :key="idx"
               @click="jumpToHeading(heading.line)"
-              class="outline-item cursor-pointer rounded px-2 py-1 text-sm transition-colors"
+              class="outline-item cursor-pointer rounded-sm px-2 py-1 text-sm transition-colors"
               :class="[
                 activeHeadingIndex === idx
                   ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 font-medium border-l-2 border-blue-500 pl-1.5'
@@ -2003,7 +2031,7 @@ onUnmounted(() => {
               v-for="(filePath, idx) in recentFiles"
               :key="idx"
               @click="openFile(filePath)"
-              class="recent-item cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 rounded px-2 py-1 text-sm group"
+              class="recent-item cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 rounded-sm px-2 py-1 text-sm group"
             >
               <div class="flex items-center gap-1">
                 <span class="text-gray-500 dark:text-gray-400">📄</span>
@@ -2016,7 +2044,7 @@ onUnmounted(() => {
             <div v-if="recentFiles.length > 0" class="mt-2 pt-2 border-t border-gray-200 dark:border-gray-700">
               <button
                 @click="clearRecentFiles"
-                class="w-full px-2 py-1 text-xs text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+                class="w-full px-2 py-1 text-xs text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-sm"
               >
                 🗑️ 清除历史
               </button>
@@ -2030,7 +2058,7 @@ onUnmounted(() => {
             <div
               v-for="(asset, idx) in documentAssets"
               :key="idx"
-              class="asset-item rounded px-2 py-2 mb-1 hover:bg-gray-100 dark:hover:bg-gray-700 group"
+              class="asset-item rounded-sm px-2 py-2 mb-1 hover:bg-gray-100 dark:hover:bg-gray-700 group"
             >
               <div class="flex items-center gap-2">
                 <span class="text-base">🖼️</span>
@@ -2047,41 +2075,41 @@ onUnmounted(() => {
                 <button
                   v-if="asset.exists"
                   @click="revealAsset(asset.resolved)"
-                  class="text-xs px-2 py-0.5 rounded border border-gray-200 dark:border-gray-600 hover:bg-blue-50 dark:hover:bg-blue-900/30"
+                  class="text-xs px-2 py-0.5 rounded-sm border border-gray-200 dark:border-gray-600 hover:bg-blue-50 dark:hover:bg-blue-900/30"
                   title="在文件夹中显示"
                 >📂 显示</button>
                 <button
                   v-if="!isRemoteAsset(asset.raw) && asset.exists"
                   @click="renameAsset(asset)"
-                  class="text-xs px-2 py-0.5 rounded border border-gray-200 dark:border-gray-600 hover:bg-blue-50 dark:hover:bg-blue-900/30"
+                  class="text-xs px-2 py-0.5 rounded-sm border border-gray-200 dark:border-gray-600 hover:bg-blue-50 dark:hover:bg-blue-900/30"
                   title="重命名(只改文件名)"
                 >✏️ 重命名</button>
                 <button
                   v-if="!isRemoteAsset(asset.raw) && asset.exists"
                   @click="moveAsset(asset)"
-                  class="text-xs px-2 py-0.5 rounded border border-gray-200 dark:border-gray-600 hover:bg-blue-50 dark:hover:bg-blue-900/30"
+                  class="text-xs px-2 py-0.5 rounded-sm border border-gray-200 dark:border-gray-600 hover:bg-blue-50 dark:hover:bg-blue-900/30"
                   title="移动到其他文件夹"
                 >📁 移动</button>
                 <button
                   v-if="!isRemoteAsset(asset.raw) && asset.exists"
                   @click="compressAsset(asset)"
-                  class="text-xs px-2 py-0.5 rounded border border-gray-200 dark:border-gray-600 hover:bg-blue-50 dark:hover:bg-blue-900/30"
+                  class="text-xs px-2 py-0.5 rounded-sm border border-gray-200 dark:border-gray-600 hover:bg-blue-50 dark:hover:bg-blue-900/30"
                   title="压缩图片(jpeg/png),节省体积"
                 >🗜️ 压缩</button>
                 <button
                   @click="copyAssetPath(asset.resolved)"
-                  class="text-xs px-2 py-0.5 rounded border border-gray-200 dark:border-gray-600 hover:bg-blue-50 dark:hover:bg-blue-900/30"
+                  class="text-xs px-2 py-0.5 rounded-sm border border-gray-200 dark:border-gray-600 hover:bg-blue-50 dark:hover:bg-blue-900/30"
                   title="复制绝对路径"
                 >📋 复制路径</button>
                 <button
                   @click="copyAssetPath(asset.raw)"
-                  class="text-xs px-2 py-0.5 rounded border border-gray-200 dark:border-gray-600 hover:bg-blue-50 dark:hover:bg-blue-900/30"
+                  class="text-xs px-2 py-0.5 rounded-sm border border-gray-200 dark:border-gray-600 hover:bg-blue-50 dark:hover:bg-blue-900/30"
                   title="复制 Markdown 引用(原始写法)"
                 >🔗 复制引用</button>
                 <button
                   v-if="asset.exists"
                   @click="removeAssetReference(asset.raw)"
-                  class="text-xs px-2 py-0.5 rounded border border-red-200 dark:border-red-800 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 ml-auto"
+                  class="text-xs px-2 py-0.5 rounded-sm border border-red-200 dark:border-red-800 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 ml-auto"
                   title="从文档中移除此引用"
                 >✕</button>
               </div>
