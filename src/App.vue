@@ -7,8 +7,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { FolderTree, ListTree, Clock, Image as ImageIcon } from '@lucide/vue';
 
-import type { Tab, Heading, ThemeName, ViewMode, DocumentAsset, ImageAlign, SidebarMode } from './types';
-import { isAbsolutePath, posixNormalize, slugify, formatBytes, getFileName, buildMermaidThemeVariables, roundPolylineCorners } from './utils';
+import type { Tab, Heading, ThemeName, ViewMode, DocumentAsset, ImageAlign, SidebarMode, SearchHit } from './types';
+import { isAbsolutePath, posixNormalize, slugify, formatBytes, getFileName, buildMermaidThemeVariables, roundPolylineCorners, normalizeTextEol, detectTextEol, serializeWithEol } from './utils';
 import { extractFrontMatter, renderFrontMatterCard, preprocessImageSrcs, preprocessToc, renderMarkdownHTML, findTableRanges, stripCodeSegments } from './utils/markdown';
 import ShortcutsModal from './components/ShortcutsModal.vue';
 import AboutModal from './components/AboutModal.vue';
@@ -34,6 +34,7 @@ const tabs = ref<Tab[]>([{
   path: null,
   content: defaultContent,
   saved: true,
+  eol: 'lf',
 }]);
 const activeTabId = ref(tabs.value[0].id);
 
@@ -426,12 +427,18 @@ const showShortcutsModal = ref(false);
 const showAboutModal = ref(false);
 const appVersion = __APP_VERSION__;
 
-// 搜索功能状态
+// 搜索功能状态。
+// 设计约束(1.7.1 重构):
+//  1. 搜索全程不得动编辑器焦点 —— 输入法组字/连续输入依赖搜索框持有焦点;
+//  2. 编辑器内的高亮由 EditorTextarea 的镜像层绘制(textarea 失焦时原生选区不显示,
+//     setSelectionRange 也不会滚动视图),App 只负责算命中偏移与滚动定位;
+//  3. content 统一 LF(openFile/handleDrop 归一化),命中偏移与 textarea 值严格一致。
 const showSearch = ref(false);
 const searchQuery = ref("");
 const replaceQuery = ref("");
 const searchMatches = ref<{ index: number; length: number }[]>([]);
 const currentMatchIndex = ref(-1);
+const searchCaseSensitive = ref(localStorage.getItem("searchCaseSensitive") === "true");
 
 // 选中文本统计
 const selectedCount = ref(0);
@@ -829,6 +836,8 @@ watch(renderedHTML, () => {
       bindHeadingAnchors(root);
       bindImageLightbox(root);
     });
+    // 内容重渲染会清掉搜索标记,重新应用预览高亮
+    applyPreviewSearch();
   });
 });
 
@@ -852,19 +861,134 @@ watch(windowTitle, (title) => {
 
 // 搜索词变化时防抖搜索(逐字符全量正则扫描代价高)
 let searchTimer: number | null = null;
-watch(searchQuery, () => {
-  if (searchTimer !== null) clearTimeout(searchTimer);
-  searchTimer = window.setTimeout(() => {
-    searchTimer = null;
-    performSearch();
-  }, 200);
+watch(searchQuery, () => scheduleSearch(false));
+
+// 搜索面板开启期间内容被编辑(编辑器输入/替换)→ 保持当前序号重算命中,
+// 避免镜像层按过期偏移高亮。面板关闭时不做任何搜索扫描。
+watch(() => activeTab.value?.content, () => {
+  if (showSearch.value && searchQuery.value) scheduleSearch(true);
 });
 
-// 活动标签变化时清除搜索高亮
+// 活动标签变化:面板开着且有关键词则对新文档重算,否则清空
 watch(activeTabId, () => {
-  searchMatches.value = [];
-  currentMatchIndex.value = -1;
+  if (showSearch.value && searchQuery.value) {
+    performSearch(false);
+  } else {
+    searchMatches.value = [];
+    currentMatchIndex.value = -1;
+  }
 });
+
+// 编辑器镜像层的命中数据(content 偏移 → EditorTextarea 绘制)
+const editorSearchHits = computed<SearchHit[]>(() => {
+  if (!showSearch.value || searchMatches.value.length === 0) return [];
+  return searchMatches.value.map((m, i) => ({
+    start: m.index,
+    end: m.index + m.length,
+    current: i === currentMatchIndex.value,
+  }));
+});
+
+// 命中/当前项/视图模式变化 → 把当前命中滚进可见区域 + 刷新预览高亮
+watch([searchMatches, currentMatchIndex, showSearch, viewMode, () => activeTab.value?.id], () => {
+  nextTick(() => {
+    revealCurrentMatch();
+    applyPreviewSearch();
+  });
+});
+
+/**
+ * 编辑器侧:把当前命中的镜像高亮滚进 textarea 可视区中央。
+ * 注意 setSelectionRange 在 Chromium 不会滚动视图,失焦选区也不显示 —— 必须手动定位。
+ */
+function revealCurrentMatch() {
+  if (!showSearch.value || currentMatchIndex.value < 0) return;
+  // 只滚可见编辑器:隐藏 shell(display:none)里的 mark offsetTop 恒为 0,全局 querySelector 会取错
+  const ta = getVisibleEditor();
+  const mark = ta?.closest(".editor-shell")?.querySelector<HTMLElement>("mark.ink-editor-hit-current");
+  if (ta && mark) {
+    const target = mark.offsetTop - ta.clientHeight / 2 + mark.offsetHeight / 2;
+    ta.scrollTop = Math.max(0, target);
+  }
+  // 预览侧:当前命中居中(仅可见预览区;scroll-behavior:smooth 用 instant 覆盖,避免连续导航拖影)
+  const preview = getVisiblePreview();
+  const hit = preview?.querySelector<HTMLElement>(".ink-search-hit-current");
+  if (preview && hit) {
+    const pr = preview.getBoundingClientRect();
+    const hr = hit.getBoundingClientRect();
+    preview.scrollTop += hr.top + hr.height / 2 - (pr.top + pr.height / 2);
+  }
+}
+
+/**
+ * 预览侧搜索高亮:对两份 v-show 预览(纯预览/分栏)的 DOM 做文本节点标记。
+ * 在 DOM 上操作而非渲染管线(v-html 内容偏移与源码偏移无一一对应),只影响实时预览,
+ * 导出链完全不经过此处。命中为预览文本流的序数,与编辑器命中数在 front-matter 卡等
+ * 衍生文本处可能有 ±1~2 偏差 —— 当前命中定位为近似,已知限制(见 ROADMAP)。
+ */
+function applyPreviewSearch() {
+  const query = showSearch.value ? searchQuery.value : "";
+  document.querySelectorAll<HTMLElement>(".preview-area .markdown-body").forEach((root) => {
+    unwrapPreviewSearchMarks(root);
+    if (!query) return;
+    wrapPreviewSearchMarks(root, query, currentMatchIndex.value);
+  });
+}
+
+/** 展开既有命中标记并合并相邻文本节点,保证可重复执行(内容未变只变查询时 DOM 不重建) */
+function unwrapPreviewSearchMarks(root: HTMLElement) {
+  root.querySelectorAll("mark.ink-search-hit").forEach((m) => {
+    const parent = m.parentNode;
+    if (!parent) return;
+    while (m.firstChild) parent.insertBefore(m.firstChild, m);
+    m.remove();
+  });
+  root.normalize();
+}
+
+/** 文本节点内查找查询词并包 <mark>;跳过脚本/样式/SVG/KaTeX 的 MathML 副本 */
+function wrapPreviewSearchMarks(root: HTMLElement, query: string, currentOrdinal: number) {
+  const needle = searchCaseSensitive.value ? query : query.toLowerCase();
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const el = (node as Text).parentElement;
+      if (!el || el.closest("script, style, svg, .katex-mathml")) return NodeFilter.FILTER_REJECT;
+      const data = (node as Text).data;
+      const hit = searchCaseSensitive.value
+        ? data.includes(query)
+        : data.toLowerCase().includes(needle);
+      return hit ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+    },
+  });
+  const nodes: Text[] = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+  let ordinal = 0;
+  for (const node of nodes) {
+    const data = node.data;
+    const frag = document.createDocumentFragment();
+    let pos = 0;
+    let at = searchCaseSensitive.value
+      ? data.indexOf(query, pos)
+      : data.toLowerCase().indexOf(needle, pos);
+    let found = false;
+    while (at !== -1) {
+      if (at > pos) frag.appendChild(document.createTextNode(data.slice(pos, at)));
+      const mark = document.createElement("mark");
+      mark.className = ordinal === currentOrdinal ? "ink-search-hit ink-search-hit-current" : "ink-search-hit";
+      mark.textContent = data.slice(at, at + query.length);
+      frag.appendChild(mark);
+      ordinal++;
+      pos = at + query.length;
+      at = searchCaseSensitive.value
+        ? data.indexOf(query, pos)
+        : data.toLowerCase().indexOf(needle, pos);
+      found = true;
+    }
+    if (!found) continue;
+    if (pos < data.length) frag.appendChild(document.createTextNode(data.slice(pos)));
+    node.parentNode?.replaceChild(frag, node);
+  }
+}
 
 // 当前 tab 内容 / 资源视图激活时,刷新"资源是否存在"缓存
 watch(
@@ -1118,6 +1242,7 @@ function closeTab(tabId: string, e?: Event) {
       path: null,
       content: "",
       saved: true,
+      eol: 'lf',
     }];
   }
 
@@ -1126,7 +1251,7 @@ function closeTab(tabId: string, e?: Event) {
   }
 }
 
-function createNewTab(path: string | null = null, content: string = "") {
+function createNewTab(path: string | null = null, content: string = "", eol: 'lf' | 'crlf' = 'lf') {
   const name = path ? path.split(/[/\\]/).pop() ?? "未命名" : "未命名";
   const newTab: Tab = {
     id: `tab-${tabIdCounter++}`,
@@ -1134,6 +1259,7 @@ function createNewTab(path: string | null = null, content: string = "") {
     path,
     content: content || "",
     saved: true,
+    eol,
   };
   tabs.value.push(newTab);
   activeTabId.value = newTab.id;
@@ -1159,7 +1285,9 @@ async function openFile(filePath?: string) {
     }
 
     const text = await invoke<string>("read_file", { path });
-    createNewTab(path, text);
+    // 统一为 LF:textarea 会规范化 value 的换行,content 保留 \r 会让搜索/跳转偏移整体漂移;
+    // 原始换行风格记入 eol,保存时还原
+    createNewTab(path, normalizeTextEol(text), detectTextEol(text));
     addToRecentFiles(path);
   } catch (err) {
     console.error("打开文件失败:", err);
@@ -1178,7 +1306,7 @@ async function saveFile() {
   if (!activeTab.value) return;
   try {
     if (activeTab.value.path) {
-      await invoke("write_file", { path: activeTab.value.path, content: activeTab.value.content });
+      await invoke("write_file", { path: activeTab.value.path, content: serializeWithEol(activeTab.value.content, activeTab.value.eol) });
       activeTab.value.saved = true;
     } else {
       await saveFileAs();
@@ -1196,7 +1324,7 @@ async function saveFileAs() {
       defaultPath: activeTab.value.name === "未命名" ? "untitled.md" : activeTab.value.name,
     });
     if (path) {
-      await invoke("write_file", { path, content: activeTab.value.content });
+      await invoke("write_file", { path, content: serializeWithEol(activeTab.value.content, activeTab.value.eol) });
       activeTab.value.path = path;
       activeTab.value.name = path.split(/[/\\]/).pop() ?? "未命名";
       activeTab.value.saved = true;
@@ -1415,13 +1543,14 @@ function toggleScrollSync() {
   }
 }
 
-// 获取当前可见的编辑器 textarea（v-show 隐藏父 div，textarea 本身无 display:none 内联样式）
+// 获取当前可见的编辑器 textarea（v-show 隐藏父 div，textarea 本身无 display:none 内联样式）。
+// 纯预览模式下没有可见编辑器,返回 null(调用方各自兜底),不能回退到隐藏实例
 function getVisibleEditor(): HTMLTextAreaElement | null {
   const textareas = document.querySelectorAll<HTMLTextAreaElement>('.editor-input');
   for (const ta of textareas) {
     if (ta.offsetParent !== null) return ta;
   }
-  return textareas[0] || null;
+  return null;
 }
 
 // 获取当前可见的预览区
@@ -1515,63 +1644,105 @@ function stopResize() {
   document.removeEventListener('mouseup', stopResize);
 }
 
-// 搜索功能
-function performSearch() {
+// ---- 搜索功能 ----
+
+/** 按当前查询与大小写开关计算全部命中(字面量匹配,不做正则) */
+function computeMatches(content: string, query: string): { index: number; length: number }[] {
+  const matches: { index: number; length: number }[] = [];
+  if (!query) return matches;
+  const regex = new RegExp(
+    query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    searchCaseSensitive.value ? "g" : "gi",
+  );
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(content)) !== null) {
+    matches.push({ index: match.index, length: match[0].length });
+    if (match[0].length === 0) regex.lastIndex++; // 理论不可达(字面量非空匹配),防御空匹配死循环
+  }
+  return matches;
+}
+
+/** 搜索词 / 内容 / 大小写开关变化 → 200ms 防抖重算。preserve:内容编辑后保持当前序号不跳回第一条 */
+function scheduleSearch(preserveCurrent: boolean) {
+  if (searchTimer !== null) clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(() => {
+    searchTimer = null;
+    performSearch(preserveCurrent);
+  }, 200);
+}
+
+function performSearch(preserveCurrent = false) {
   if (!activeTab.value || !searchQuery.value) {
     searchMatches.value = [];
     currentMatchIndex.value = -1;
     return;
   }
-  const content = activeTab.value.content;
-  const matches: { index: number; length: number }[] = [];
-  const regex = new RegExp(searchQuery.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
-  let match;
-  while ((match = regex.exec(content)) !== null) {
-    matches.push({ index: match.index, length: match[0].length });
-  }
+  const matches = computeMatches(activeTab.value.content, searchQuery.value);
   searchMatches.value = matches;
-  currentMatchIndex.value = matches.length > 0 ? 0 : -1;
-  highlightCurrentMatch();
-}
-
-function highlightCurrentMatch() {
-  const textarea = getVisibleEditor();
-  if (!textarea || currentMatchIndex.value < 0 || searchMatches.value.length === 0) return;
-  const match = searchMatches.value[currentMatchIndex.value];
-  textarea.focus();
-  textarea.setSelectionRange(match.index, match.index + match.length);
+  if (preserveCurrent && matches.length > 0) {
+    currentMatchIndex.value = Math.min(Math.max(currentMatchIndex.value, 0), matches.length - 1);
+  } else {
+    currentMatchIndex.value = matches.length > 0 ? 0 : -1;
+  }
 }
 
 function searchNext() {
   if (searchMatches.value.length === 0) return;
   currentMatchIndex.value = (currentMatchIndex.value + 1) % searchMatches.value.length;
-  highlightCurrentMatch();
 }
 
 function searchPrev() {
   if (searchMatches.value.length === 0) return;
   currentMatchIndex.value = (currentMatchIndex.value - 1 + searchMatches.value.length) % searchMatches.value.length;
-  highlightCurrentMatch();
+}
+
+function toggleSearchCase() {
+  searchCaseSensitive.value = !searchCaseSensitive.value;
+  localStorage.setItem("searchCaseSensitive", String(searchCaseSensitive.value));
+  performSearch(true);
+}
+
+/** 程序化改写 content 时保住编辑器光标(值被整体替换后光标会跳到末尾) */
+function withCaretPreserved(mutate: () => void) {
+  const ta = getVisibleEditor();
+  const start = ta?.selectionStart ?? -1;
+  const end = ta?.selectionEnd ?? -1;
+  mutate();
+  if (ta && start >= 0) {
+    nextTick(() => {
+      const max = ta.value.length;
+      ta.setSelectionRange(Math.min(start, max), Math.min(end, max));
+    });
+  }
 }
 
 function replaceCurrent() {
   if (!activeTab.value || currentMatchIndex.value < 0 || searchMatches.value.length === 0) return;
   const match = searchMatches.value[currentMatchIndex.value];
-  const textarea = getVisibleEditor();
-  if (!textarea) return;
-  const content = activeTab.value.content;
-  activeTab.value.content = content.slice(0, match.index) + replaceQuery.value + content.slice(match.index + match.length);
-  activeTab.value.saved = false;
-  performSearch();
+  const replaced = match.index + replaceQuery.value.length;
+  withCaretPreserved(() => {
+    activeTab.value!.content =
+      activeTab.value!.content.slice(0, match.index) + replaceQuery.value + activeTab.value!.content.slice(match.index + match.length);
+    activeTab.value!.saved = false;
+  });
+  // 立即重算并推进到替换点之后的第一处命中:替换文本自身含搜索词时不会原地打转
+  const matches = computeMatches(activeTab.value.content, searchQuery.value);
+  searchMatches.value = matches;
+  const after = matches.findIndex((m) => m.index >= replaced);
+  currentMatchIndex.value = after >= 0 ? after : matches.length - 1;
 }
 
 function replaceAll() {
   if (!activeTab.value || !searchQuery.value) return;
-  const content = activeTab.value.content;
-  const regex = new RegExp(searchQuery.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
-  activeTab.value.content = content.replace(regex, replaceQuery.value);
-  activeTab.value.saved = false;
-  performSearch();
+  const regex = new RegExp(
+    searchQuery.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    searchCaseSensitive.value ? "g" : "gi",
+  );
+  withCaretPreserved(() => {
+    activeTab.value!.content = activeTab.value!.content.replace(regex, replaceQuery.value);
+    activeTab.value!.saved = false;
+  });
+  performSearch(false);
 }
 
 // 拖拽事件处理
@@ -1622,7 +1793,7 @@ async function handleDrop(e: DragEvent) {
     if (docExtensions.includes(ext)) {
       try {
         const text = await file.text();
-        const tab = createNewTab(null, text);
+        const tab = createNewTab(null, normalizeTextEol(text), detectTextEol(text));
         tab.name = file.name || "未命名";
         tab.saved = false;
       } catch (err) {
@@ -1678,13 +1849,25 @@ function closeSearch() {
   replaceQuery.value = "";
   searchMatches.value = [];
   currentMatchIndex.value = -1;
+  // 焦点交还编辑器,关闭后可直接继续写作
+  getVisibleEditor()?.focus();
 }
 
 function openSearch() {
   showSearch.value = true;
+  // 预填编辑器当前选区(单行才预填,跨行选区作关键词无意义)
+  const ta = getVisibleEditor();
+  if (ta && ta.selectionEnd > ta.selectionStart) {
+    const sel = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+    if (!sel.includes("\n")) searchQuery.value = sel;
+  }
+  scheduleSearch(false);
   nextTick(() => {
     const searchInput = document.querySelector('.search-input') as HTMLInputElement;
-    if (searchInput) searchInput.focus();
+    if (searchInput) {
+      searchInput.focus();
+      searchInput.select();
+    }
   });
 }
 
@@ -1721,7 +1904,7 @@ onMounted(async () => {
     tabs.value.forEach(async tab => {
       if (!tab.saved && tab.path) {
         try {
-          await invoke("write_file", { path: tab.path, content: tab.content });
+          await invoke("write_file", { path: tab.path, content: serializeWithEol(tab.content, tab.eol) });
           tab.saved = true;
         } catch {}
       }
@@ -1938,10 +2121,12 @@ onUnmounted(() => {
       :visible="showSearch"
       :match-count="searchMatches.length"
       :current-index="currentMatchIndex"
+      :case-sensitive="searchCaseSensitive"
       @next="searchNext"
       @prev="searchPrev"
       @replace-current="replaceCurrent"
       @replace-all="replaceAll"
+      @toggle-case="toggleSearchCase"
       @close="closeSearch"
     />
 
@@ -2129,6 +2314,7 @@ onUnmounted(() => {
         :rendered-html="renderedHTML"
         :show-split="showSplit"
         :show-preview="showPreview"
+        :search-hits="editorSearchHits"
         @input="handleInput"
         @keydown="handleKeydown"
         @paste="handlePaste"

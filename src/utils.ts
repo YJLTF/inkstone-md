@@ -41,6 +41,25 @@ export function getFileName(path: string): string {
   return path.split(/[/\\]/).pop() ?? path;
 }
 
+/**
+ * 把任意换行风格(CRLF / CR)统一为 LF。
+ * textarea 会把 value 里的 \r\n、\r 规范化成 \n(JS 设置也如此),content 若保留 \r
+ * 会让所有按字符偏移定位的功能(搜索/大纲跳转/表格回写)整体漂移 —— 必须在进 tab 前统一。
+ */
+export function normalizeTextEol(text: string): string {
+  return text.replace(/\r\n?/g, "\n");
+}
+
+/** 探测文本的主导换行风格:含 CRLF 即视为 CRLF 文件(保存时还原用) */
+export function detectTextEol(text: string): 'lf' | 'crlf' {
+  return /\r\n/.test(text) ? 'crlf' : 'lf';
+}
+
+/** 按 tab 记录的换行风格把 LF 内容序列化为落盘文本 */
+export function serializeWithEol(content: string, eol: 'lf' | 'crlf'): string {
+  return eol === 'crlf' ? content.replace(/\n/g, "\r\n") : content;
+}
+
 export function getMimeFromExt(ext: string): string {
   const map: Record<string, string> = {
     png: "image/png",

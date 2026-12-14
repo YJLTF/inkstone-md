@@ -13,6 +13,15 @@ export interface Tab {
   path: string | null;
   content: string;
   saved: boolean;
+  /** 原始文件换行风格:content 统一为 LF 编辑,保存时按此还原 */
+  eol: 'lf' | 'crlf';
+}
+
+/** 搜索命中(编辑器镜像层高亮用,content 内的字符偏移) */
+export interface SearchHit {
+  start: number;
+  end: number;
+  current: boolean;
 }
 
 export interface Heading {

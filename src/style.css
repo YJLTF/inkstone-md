@@ -125,6 +125,53 @@
     line-height: 1.7;
   }
 
+  /* ===== 搜索镜像高亮层(1.7.1):textarea 失焦选区不可见,setSelectionRange 不滚动,
+     命中高亮改由同排版的镜像 div 绘制;镜像垫在文字下方,不拦截任何指针事件 ===== */
+  .editor-shell {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+  .editor-shell > .editor-input {
+    position: relative;
+    z-index: 1;
+  }
+  .editor-search-overlay {
+    position: absolute;
+    left: 0;
+    top: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+  }
+  /* inner 复用 .editor-input 的字体行高;padding/宽/位移由组件内联(需逐项实测同步)。
+     覆写掉 textarea 专属属性,换成镜像需要的块排版与换行规则 */
+  .editor-search-overlay-inner.editor-input {
+    height: auto;
+    min-height: 100%;
+    width: auto;
+    resize: none;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    box-sizing: border-box;
+  }
+  .editor-search-overlay-inner mark.ink-editor-hit {
+    background: rgba(250, 204, 21, 0.4);
+    color: transparent;
+    border-radius: 2px;
+  }
+  .editor-search-overlay-inner mark.ink-editor-hit-current {
+    background: rgba(249, 115, 22, 0.55);
+    outline: 1px solid rgba(234, 88, 12, 0.9);
+  }
+  .dark .editor-search-overlay-inner mark.ink-editor-hit {
+    background: rgba(250, 204, 21, 0.28);
+  }
+  .dark .editor-search-overlay-inner mark.ink-editor-hit-current {
+    background: rgba(249, 115, 22, 0.45);
+    outline: 1px solid rgba(251, 146, 60, 0.9);
+  }
+
   .preview-area {
     width: 100%;
     height: 100%;

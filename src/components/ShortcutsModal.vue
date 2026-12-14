@@ -16,6 +16,7 @@ const SHORTCUTS: { group: string; key: string; desc: string }[] = [
   { group: '文件', key: 'Ctrl+S', desc: '保存文件' },
   { group: '文件', key: 'Ctrl+Shift+S', desc: '另存为' },
   { group: '编辑', key: 'Ctrl+F', desc: '搜索替换' },
+  { group: '编辑', key: 'Enter / Shift+Enter', desc: '搜索面板内:下一处 / 上一处' },
   { group: '编辑', key: 'Ctrl+Z / Ctrl+Y', desc: '撤销 / 重做' },
   { group: '视图', key: 'Ctrl+B', desc: '切换侧边栏' },
   { group: '视图', key: 'Ctrl+\\', desc: '循环切换 编辑/分栏/预览' },
