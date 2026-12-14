@@ -144,13 +144,14 @@
     pointer-events: none;
     z-index: 0;
   }
-  /* inner 复用 .editor-input 的字体行高;padding/宽/位移由组件内联(需逐项实测同步)。
-     覆写掉 textarea 专属属性,换成镜像需要的块排版与换行规则 */
-  .editor-search-overlay-inner.editor-input {
-    height: auto;
+  /* inner 不得复用 .editor-input 类:会混入全局 '.editor-input' 查询
+     (getVisibleEditor/insertText 等可能拿到 div)。字体行高在此显式声明,
+     与 .editor-input 严格一致;padding/宽/位移由组件内联逐项实测同步 */
+  .editor-search-overlay-inner {
+    font-family: 'Cascadia Code', 'Fira Code', Consolas, monospace;
+    font-size: 0.95rem;
+    line-height: 1.7;
     min-height: 100%;
-    width: auto;
-    resize: none;
     white-space: pre-wrap;
     overflow-wrap: break-word;
     box-sizing: border-box;

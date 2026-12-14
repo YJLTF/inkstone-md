@@ -889,34 +889,48 @@ const editorSearchHits = computed<SearchHit[]>(() => {
   }));
 });
 
-// 命中/当前项/视图模式变化 → 把当前命中滚进可见区域 + 刷新预览高亮
+// 命中/当前项/视图模式变化 → 刷新预览高亮(必须先于定位:定位依赖新位置的 current 标记)+ 把当前命中滚进可见区域
 watch([searchMatches, currentMatchIndex, showSearch, viewMode, () => activeTab.value?.id], () => {
   nextTick(() => {
-    revealCurrentMatch();
     applyPreviewSearch();
+    revealCurrentMatch();
   });
 });
 
+// revealCurrentMatch 期间的滚动同步静默:程序化双端定位产生的 scroll 回声
+// 若走比例回写,会把预览/编辑器拉回"比例对齐"位置,覆盖刚算好的命中居中。
+// scroll 事件在渲染步骤早于 rAF 回调派发,reset 必须用宏任务定时器(与 holdSyncLock 同量级 150ms)。
+let revealSyncGuard = false;
+
 /**
- * 编辑器侧:把当前命中的镜像高亮滚进 textarea 可视区中央。
- * 注意 setSelectionRange 在 Chromium 不会滚动视图,失焦选区也不显示 —— 必须手动定位。
+ * 把当前命中滚进编辑器与预览的可视区中央。
+ * 注意:setSelectionRange 在 Chromium 不会滚动视图,失焦选区也不显示 —— 必须手动定位。
  */
 function revealCurrentMatch() {
   if (!showSearch.value || currentMatchIndex.value < 0) return;
   // 只滚可见编辑器:隐藏 shell(display:none)里的 mark offsetTop 恒为 0,全局 querySelector 会取错
   const ta = getVisibleEditor();
   const mark = ta?.closest(".editor-shell")?.querySelector<HTMLElement>("mark.ink-editor-hit-current");
+  const preview = getVisiblePreview();
+  const hit = preview?.querySelector<HTMLElement>(".ink-search-hit-current");
+
+  if (!ta && !preview) return;
+  revealSyncGuard = true;
+  window.setTimeout(() => { revealSyncGuard = false; }, 150);
+
   if (ta && mark) {
     const target = mark.offsetTop - ta.clientHeight / 2 + mark.offsetHeight / 2;
     ta.scrollTop = Math.max(0, target);
   }
-  // 预览侧:当前命中居中(仅可见预览区;scroll-behavior:smooth 用 instant 覆盖,避免连续导航拖影)
-  const preview = getVisiblePreview();
-  const hit = preview?.querySelector<HTMLElement>(".ink-search-hit-current");
+  // 预览侧:当前命中居中(仅可见预览区;CSS scroll-behavior:smooth 对 scrollTop 赋值生效,
+  // 需临时关闭以避免连续导航时的平滑拖影)
   if (preview && hit) {
     const pr = preview.getBoundingClientRect();
     const hr = hit.getBoundingClientRect();
+    const prevBehavior = preview.style.scrollBehavior;
+    preview.style.scrollBehavior = "auto";
     preview.scrollTop += hr.top + hr.height / 2 - (pr.top + pr.height / 2);
+    preview.style.scrollBehavior = prevBehavior;
   }
 }
 
@@ -1576,6 +1590,7 @@ function holdSyncLock(src: 'editor' | 'preview') {
 
 // 编辑器滚动 -> 同步预览
 function syncPreviewFromEditor() {
+  if (revealSyncGuard) return;
   if (!scrollSync.value || !showSplit.value) return;
   if (syncingFrom === 'preview') return;
   const textarea = getVisibleEditor();
@@ -1591,6 +1606,7 @@ function syncPreviewFromEditor() {
 
 // 预览滚动 -> 同步编辑器
 function syncEditorFromPreview() {
+  if (revealSyncGuard) return;
   if (!scrollSync.value || !showSplit.value) return;
   if (syncingFrom === 'editor') return;
   const textarea = getVisibleEditor();
@@ -1911,6 +1927,8 @@ onMounted(async () => {
     });
   }, 30000);
 
+  // ---- Tauri 专属监听(浏览器 dev 无 IPC:失败必须被隔离在此,
+  //      否则 try 块中断,后面的 document 级快捷键/滚动同步监听全部不注册) ----
   try {
     await listen<string>("menu-event", (event) => {
       switch (event.payload) {
@@ -1967,6 +1985,10 @@ onMounted(async () => {
     try {
       await invoke("frontend_ready");
     } catch {}
+  } catch {}
+
+  // ---- 纯前端监听(任何环境都必须注册) ----
+  {
 
     document.addEventListener("keydown", (e) => {
       if (e.ctrlKey) {
@@ -2056,7 +2078,7 @@ onMounted(async () => {
         });
       }
     }, true);
-  } catch {}
+  }
 });
 
 onUnmounted(() => {

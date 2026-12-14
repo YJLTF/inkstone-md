@@ -86,7 +86,7 @@ const mirrorHtml = computed(() => {
       aria-hidden="true"
     >
       <div
-        class="editor-search-overlay-inner editor-input"
+        class="editor-search-overlay-inner"
         :style="{
           transform: `translate(${-geom.sl}px, ${-geom.st}px)`,
           width: geom.w + 'px',
