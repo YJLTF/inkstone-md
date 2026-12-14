@@ -1095,6 +1095,26 @@
   background: rgba(255, 212, 0, 0.28);
 }
 
+/* ---------- 搜索命中高亮(1.7.1,仅实时预览 DOM,导出不经过) ---------- */
+/* 复用 mark 的基础样式,覆盖内边距避免打断行内排版;当前命中用描边强调 */
+.markdown-body mark.ink-search-hit {
+  padding: 0;
+  border-radius: 2px;
+  background: rgba(250, 204, 21, 0.55);
+  color: inherit;
+}
+.markdown-body mark.ink-search-hit-current {
+  background: rgba(249, 115, 22, 0.6);
+  outline: 1.5px solid rgba(234, 88, 12, 0.9);
+}
+.dark .markdown-body mark.ink-search-hit {
+  background: rgba(250, 204, 21, 0.32);
+}
+.dark .markdown-body mark.ink-search-hit-current {
+  background: rgba(249, 115, 22, 0.5);
+  outline-color: rgba(251, 146, 60, 0.9);
+}
+
 /* 上下标(markdown-it-sub / sup)防止撑高行距 */
 .markdown-body sub,
 .markdown-body sup {

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { ref, onUnmounted } from 'vue';
 import EditorTextarea from './EditorTextarea.vue';
+import type { SearchHit } from '../types';
 
 defineProps<{
   content: string;
   renderedHtml: string;
   showSplit: boolean;
   showPreview: boolean;
+  searchHits?: SearchHit[];
 }>();
 
 defineEmits<{
@@ -67,6 +69,7 @@ onUnmounted(() => {
     <div v-show="!showPreview && !showSplit" class="w-full h-full">
       <EditorTextarea
         :content="content"
+        :search-hits="searchHits"
         @input="$emit('input', $event)"
         @keydown="$emit('keydown', $event)"
         @paste="$emit('paste', $event)"
@@ -88,6 +91,7 @@ onUnmounted(() => {
       <div :style="{ width: splitRatio + '%' }" class="h-full overflow-hidden">
         <EditorTextarea
           :content="content"
+          :search-hits="searchHits"
           @input="$emit('input', $event)"
           @keydown="$emit('keydown', $event)"
           @paste="$emit('paste', $event)"

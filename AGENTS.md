@@ -62,6 +62,11 @@ cargo check              # 在 src-tauri/ 目录,验证 Rust 端
 - **滚动同步**:分栏双向比例同步,程序化滚动靠 `holdSyncLock` 互斥(单定时器可重置,100ms);开关持久化 `scrollSync`,`F7` 切换
 - **输入防抖**:`renderedHTML` / `headings` / `wordCount` 读 250ms 防抖的 `renderContent`(切换 tab 立即同步);搜索 200ms 防抖;mermaid 按「主题+源码」增量渲染
 - **mermaid 渲染(App.vue `renderMermaidDiagrams`)**:mermaid 12(`theme: 'base'` + 静态淡紫色板 `buildMermaidThemeVariables`,不随应用主题变化),`flowchart.curve: 'stepAfter'` 正交折线 + `roundPolylineCorners` 后处理圆化拐角;亮暗切换走 `reinitMermaid` 重渲染并 `setTheme` 同步窗口原生主题
+- **搜索替换(V1.7.1 重构)**:
+  - **content 与 textarea.value 必须同构**:打开/拖入文件一律 `normalizeTextEol` 转 LF(`Tab.eol` 记录原始风格,保存时 `serializeWithEol` 还原)——textarea 会规范化 value 换行,保留 `\r` 会让所有字符偏移定位(搜索/大纲跳转/表格回写)整体漂移
+  - **搜索全程不得动编辑器焦点**:编辑器内命中高亮由 `EditorTextarea` 的镜像层绘制(与 textarea 同排版的 div,排版参数逐项实测同步,`color: transparent` 只留色块垫在文字下方)——Blink 失焦选区不显示、`setSelectionRange` 不滚动视图,`revealCurrentMatch` 负责把当前命中滚到可视区中央(只取**可见** shell 的 mark,隐藏容器的 offsetTop 恒为 0)
+  - 预览高亮在实时预览 DOM 上做文本节点标记(`applyPreviewSearch`,跳过 `svg/.katex-mathml/script/style`),**不走渲染管线、导出链不经过**;当前命中按序数与编辑器对齐(front-matter 卡等衍生文本有 ±1~2 已知偏差,见 ROADMAP_V1.7.1)
+  - 命中重算时机:查询变化(200ms 防抖)/面板开着内容编辑(保序号)/切标签页(对新文档重算而非清空);替换当前后指针推进到替换点之后第一处,程序化改 content 走 `withCaretPreserved`
 
 ### 4.2 Rust 端(`src-tauri/src/lib.rs`)
 
